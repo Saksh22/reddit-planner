@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Reddit Content Planner</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Reddit Content Planner</h1>
+  <div class="subtitle">
+    Configure company, personas, and target queries, then generate a weekly Reddit content calendar with planned posts and comment personas.
+  </div>
+
+  <form id="plan-form">
+    <div class="card">
+      <div class="card-header">
+        <h2>Company</h2>
+        <span>Basic configuration</span>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label>
+            Company name
+            <input id="company-name" value="Slideforge" />
+          </label>
+          <label>
+            Description
+            <textarea id="company-description">AI-powered presentation tooling.</textarea>
+          </label>
+        </div>
+        <div>
+          <label>
+            Website
+            <input id="company-website" value="https://slideforge.ai" />
+          </label>
+          <label>
+            Subreddits (comma-separated)
+            <input id="company-subreddits" value="r/PowerPoint,r/consulting,r/presentations" />
+          </label>
+          <label>
+            Posts per week
+            <input id="posts-per-week" type="number" value="5" min="1" />
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Personas</h2>
+        <span>Accounts we control</span>
+      </div>
+      <table id="personas-table">
+        <thead>
+          <tr>
+            <th>Persona ID</th>
+            <th>Name</th>
+            <th>Description</th>
+            <th>Max posts/week</th>
+            <th>Max comments/week</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="secondary" id="add-persona">Add persona</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Queries / Keywords</h2>
+        <span>Targets you want threads for</span>
+      </div>
+      <table id="queries-table">
+        <thead>
+          <tr>
+            <th>Query ID</th>
+            <th>Query text</th>
+            <th>Priority</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <button type="button" class="secondary" id="add-query">Add query</button>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Planning options</h2>
+        <span>Week window & constraints</span>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label>
+            Week start date
+            <input id="start-date" type="date" value="2025-01-06" />
+          </label>
+          <label>
+            Max posts per subreddit per week
+            <input id="max-posts-per-subreddit" type="number" value="3" min="1" />
+          </label>
+        </div>
+        <div>
+          <label>
+            Comments per post
+            <input id="comments-per-post" type="number" value="2" min="0" />
+          </label>
+        </div>
+      </div>
+
+      <button type="submit">Generate calendar</button>
+      <div id="error" class="error"></div>
+    </div>
+  </form>
+
+  <div id="results-card" class="card" style="display:none;">
+    <div class="card-header">
+      <h2>Planned Posts</h2>
+      <span>High-level view of the week</span>
+    </div>
+    <div id="summary-bar" class="summary-bar"></div>
+    <table id="calendar-table">
+      <thead>
+        <tr>
+          <th>Post ID</th>
+          <th>Day</th>
+          <th>Subreddit</th>
+          <th>Poster Persona</th>
+          <th>Keywords</th>
+          <th>Title Template</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div id="comments-card" class="card" style="display:none;">
+    <div class="card-header">
+      <h2>Planned Comments</h2>
+      <span>Who replies, and how</span>
+    </div>
+    <table id="comments-table">
+      <thead>
+        <tr>
+          <th>Comment ID</th>
+          <th>Post ID</th>
+          <th>Parent Comment ID</th>
+          <th>Persona</th>
+          <th>Role</th>
+          <th>Template</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    let personaNameById = {};
+    let queryTextById = {};
+
+    function addPersonaRow(data) {
+      const tbody = document.querySelector('#personas-table tbody');
+      const tr = document.createElement('tr');
+
+      const id = data?.id || '';
+      const name = data?.name || '';
+      const desc = data?.description || '';
+      const maxPosts = data?.max_posts_per_week ?? 5;
+      const maxComments = data?.max_comments_per_week ?? 15;
+
+      tr.innerHTML = `
+        <td><input class="persona-id" value="${id}"></td>
+        <td><input class="persona-name" value="${name}"></td>
+        <td><input class="persona-desc" value="${desc}"></td>
+        <td><input class="persona-max-posts" type="number" min="0" value="${maxPosts}"></td>
+        <td><input class="persona-max-comments" type="number" min="0" value="${maxComments}"></td>
+        <td><button type="button" class="secondary inline-btn remove-persona">X</button></td>
+      `;
+      tbody.appendChild(tr);
+
+      tr.querySelector('.remove-persona').addEventListener('click', () => {
+        tr.remove();
+      });
+    }
+
+    function addQueryRow(data) {
+      const tbody = document.querySelector('#queries-table tbody');
+      const tr = document.createElement('tr');
+
+      const id = data?.id || '';
+      const text = data?.text || '';
+      const prio = data?.priority ?? 1;
+
+      tr.innerHTML = `
+        <td><input class="query-id" value="${id}"></td>
+        <td><input class="query-text" value="${text}"></td>
+        <td><input class="query-priority" type="number" min="1" value="${prio}"></td>
+        <td><button type="button" class="secondary inline-btn remove-query">X</button></td>
+      `;
+      tbody.appendChild(tr);
+
+      tr.querySelector('.remove-query').addEventListener('click', () => {
+        tr.remove();
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      
+      addPersonaRow({
+        id: 'p1',
+        name: 'OpsManager',
+        description: 'Ops manager overwhelmed with slides.',
+      });
+      addPersonaRow({
+        id: 'p2',
+        name: 'ConsultantPro',
+        description: 'Consultant obsessed with decks.',
+      });
+      addPersonaRow({
+        id: 'p3',
+        name: 'FounderPitch',
+        description: 'Founder constantly pitching.',
+      });
+
+      
+      addQueryRow({
+        id: 'q1',
+        text: 'best AI presentation maker',
+        priority: 3,
+      });
+      addQueryRow({
+        id: 'q2',
+        text: 'automate slide creation',
+        priority: 2,
+      });
+      addQueryRow({
+        id: 'q3',
+        text: 'consulting slide deck templates',
+        priority: 1,
+      });
+
+      document.getElementById('add-persona').addEventListener('click', () => addPersonaRow());
+      document.getElementById('add-query').addEventListener('click', () => addQueryRow());
+    });
+
+    const form = document.getElementById('plan-form');
+    const postsTable = document.getElementById('calendar-table');
+    const postsBody = postsTable.querySelector('tbody');
+    const commentsTable = document.getElementById('comments-table');
+    const commentsBody = commentsTable.querySelector('tbody');
+    const resultsCard = document.getElementById('results-card');
+    const commentsCard = document.getElementById('comments-card');
+    const errorDiv = document.getElementById('error');
+    const summaryBar = document.getElementById('summary-bar');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorDiv.textContent = '';
+      postsBody.innerHTML = '';
+      commentsBody.innerHTML = '';
+      summaryBar.innerHTML = '';
+      resultsCard.style.display = 'none';
+      commentsCard.style.display = 'none';
+
+      try {
+        const companyName = document.getElementById('company-name').value.trim();
+        const companyDescription = document.getElementById('company-description').value.trim();
+        const companyWebsite = document.getElementById('company-website').value.trim();
+        const subreddits = document.getElementById('company-subreddits').value
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean);
+        const postsPerWeek = parseInt(document.getElementById('posts-per-week').value, 10);
+        const startDate = document.getElementById('start-date').value;
+        const maxPostsPerSubreddit = parseInt(document.getElementById('max-posts-per-subreddit').value, 10);
+        const commentsPerPost = parseInt(document.getElementById('comments-per-post').value, 10);
+
+        if (!companyName) throw new Error('Company name is required');
+        if (!companyWebsite) throw new Error('Company website is required');
+        if (!startDate) throw new Error('Start date is required');
+        if (!subreddits.length) throw new Error('At least one subreddit is required');
+        if (!Number.isFinite(postsPerWeek) || postsPerWeek <= 0) {
+          throw new Error('Posts per week must be a positive number');
+        }
+
+        // personas
+        const personaRows = Array.from(document.querySelectorAll('#personas-table tbody tr'));
+        const personas = personaRows.map(tr => {
+          const id = tr.querySelector('.persona-id').value.trim();
+          const name = tr.querySelector('.persona-name').value.trim();
+          const desc = tr.querySelector('.persona-desc').value.trim();
+          const maxPosts = parseInt(tr.querySelector('.persona-max-posts').value, 10) || 0;
+          const maxComments = parseInt(tr.querySelector('.persona-max-comments').value, 10) || 0;
+          return id && name
+            ? {
+                id,
+                name,
+                description: desc,
+                max_posts_per_week: maxPosts,
+                max_comments_per_week: maxComments,
+              }
+            : null;
+        }).filter(Boolean);
+
+        if (!personas.length) throw new Error('At least one persona with id and name is required');
+
+        // build persona map
+        personaNameById = {};
+        personas.forEach(p => {
+          personaNameById[p.id] = p.name;
+        });
+
+        // queries
+        const queryRows = Array.from(document.querySelectorAll('#queries-table tbody tr'));
+        const queries = queryRows.map(tr => {
+          const id = tr.querySelector('.query-id').value.trim();
+          const text = tr.querySelector('.query-text').value.trim();
+          const priority = parseInt(tr.querySelector('.query-priority').value, 10) || 1;
+          return id && text
+            ? { id, text, priority }
+            : null;
+        }).filter(Boolean);
+
+        if (!queries.length) throw new Error('At least one query with id and text is required');
+
+        // build query map
+        queryTextById = {};
+        queries.forEach(q => {
+          queryTextById[q.id] = q.text;
+        });
+
+        const payload = {
+          company: {
+            name: companyName,
+            description: companyDescription,
+            website: companyWebsite,
+            subreddits,
+            posts_per_week: postsPerWeek,
+          },
+          personas,
+          queries,
+          start_date: startDate,
+          max_posts_per_subreddit_per_week: maxPostsPerSubreddit,
+          comments_per_post: commentsPerPost,
+        };
+
+        const res = await fetch('/plan-week', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        if (!res.ok) {
+          let message = 'Request failed';
+          try {
+            const errData = await res.json();
+            if (errData && errData.detail) {
+              message = errData.detail;
+            } else {
+              message = JSON.stringify(errData);
+            }
+          } catch (_) {
+            const text = await res.text();
+            message = text || message;
+          }
+          throw new Error(message);
+        }
+
+        const data = await res.json();
+        const posts = data.posts || [];
+
+        
+        if (posts.length > 0) {
+          const days = posts.map(p => p.day);
+          const uniqueSubs = Array.from(new Set(posts.map(p => p.subreddit)));
+          const uniquePersonas = Array.from(new Set(posts.map(p => p.poster_persona_id)));
+
+          summaryBar.innerHTML = `
+            <div class="summary-item"><strong>${posts.length}</strong> posts planned</div>
+            <div class="summary-item">From <strong>${days[0]}</strong> to <strong>${days[days.length - 1]}</strong></div>
+            <div class="summary-item"><strong>${uniqueSubs.length}</strong> subreddits</div>
+            <div class="summary-item"><strong>${uniquePersonas.length}</strong> poster personas</div>
+          `;
+        }
+
+        posts.forEach(p => {
+          const tr = document.createElement('tr');
+          const personaName = personaNameById[p.poster_persona_id] || p.poster_persona_id;
+          const keywordIds = Array.isArray(p.keyword_ids) ? p.keyword_ids : (p.keyword_ids || []);
+          const keywordBadges = keywordIds.map(id => {
+            const label = queryTextById[id] || id;
+            return `<span class="badge keyword">${label}</span>`;
+          }).join(' ');
+
+          tr.innerHTML = `
+            <td>${p.post_id}</td>
+            <td>${p.day}</td>
+            <td><span class="badge subreddit">${p.subreddit}</span></td>
+            <td><span class="badge persona">${personaName}</span></td>
+            <td>${keywordBadges}</td>
+            <td>${p.title_template}</td>
+          `;
+          postsBody.appendChild(tr);
+        });
+
+        if (posts.length > 0) {
+          resultsCard.style.display = 'block';
+        }
+
+        let commentCounter = 1;
+        posts.forEach(p => {
+          const commentPlans = p.comment_plans || [];
+          let topCommentId = null;
+
+          commentPlans.forEach((c, idx) => {
+            const commentId = `C${commentCounter++}`;
+            let parentCommentId = null;
+            if (idx === 0) {
+              topCommentId = commentId;
+            } else {
+              parentCommentId = topCommentId;
+            }
+
+            const personaName = personaNameById[c.persona_id] || c.persona_id;
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td>${commentId}</td>
+              <td>${p.post_id}</td>
+              <td>${parentCommentId || ''}</td>
+              <td><span class="badge persona">${personaName}</span></td>
+              <td>${c.role}</td>
+              <td>${c.template || ''}</td>
+            `;
+            commentsBody.appendChild(tr);
+          });
+        });
+
+        if (commentsBody.children.length > 0) {
+          commentsCard.style.display = 'block';
+        }
+
+      } catch (err) {
+        errorDiv.textContent = err.message || String(err);
+      }
+    });
+  </script>
+</body>
+</html>
