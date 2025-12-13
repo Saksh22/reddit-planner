@@ -1,8 +1,7 @@
-# app/main.py
-
 from datetime import date
 from typing import List
-
+from fastapi import HTTPException
+import os
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -11,6 +10,12 @@ from pydantic import BaseModel, HttpUrl
 
 from reddit_planner.domain import CompanyInfo, Persona, Query, WeeklyCalendar, TopicIntent, CommentPlan, PostPlan
 from reddit_planner.planner import Planner, PlannerConfig, PlanningError
+from reddit_planner.llm_client import generate_post_text, generate_comment_text
+
+
+from pydantic import BaseModel
+from typing import List
+
 
 
 # =====================================================
@@ -35,6 +40,8 @@ app.add_middleware(
 # =====================================================
 # Pydantic models
 # =====================================================
+
+
 
 class CompanyIn(BaseModel):
     name: str
@@ -65,6 +72,7 @@ class PlanWeekRequest(BaseModel):
     start_date: date
     max_posts_per_subreddit_per_week: int = 3
     comments_per_post: int = 2
+    use_llm: bool = False
 
 
 class PlanNextWeekRequest(BaseModel):
@@ -74,6 +82,7 @@ class PlanNextWeekRequest(BaseModel):
     previous_weeks: List[dict]
     max_posts_per_subreddit_per_week: int = 3
     comments_per_post: int = 2
+    use_llm: bool = False  # NEW
 
 
 # =====================================================
@@ -162,9 +171,47 @@ def plan_week(req: PlanWeekRequest):
             personas=personas,
             queries=queries,
             start_date=req.start_date,
-            previous_weeks=[],
         )
-        return week.to_dict()
+
+        data = week.to_dict()
+
+        if getattr(req, "use_llm", False):
+            if not os.getenv("OPENAI_API_KEY"):
+                raise HTTPException(status_code=500, detail="OPENAI_API_KEY is not set on the backend")
+
+            try:
+                for post in data.get("posts", []):
+                    llm_title, llm_body = generate_post_text(
+                        post,
+                        company_name=company.name,
+                        company_description=company.description,
+                        company_website=company.website,
+                    )
+                    post["llm_title"] = llm_title
+                    post["llm_body"] = llm_body
+                
+                    cps = post.get("comment_plans", []) or []
+                    for i, comment in enumerate(cps):
+                        comment["llm_text"] = ""
+                        try:
+                            llm_comment = generate_comment_text(
+                                post,
+                                comment,
+                                company_name=company.name,
+                                company_description=company.description,
+                                company_website=company.website,
+                            )
+                            comment["llm_text"] = (llm_comment or "").strip()
+
+                        except Exception as e:
+                            # Do not skip silently: put the reason into the response
+                            comment["llm_error"] = f"{type(e).__name__}: {e}"   
+            except Exception as e:
+                raise HTTPException(status_code=500, detail=f"LLM generation failed: {type(e).__name__}: {e}")
+
+
+        return data
+
 
     except PlanningError as e:
         # Expected planning issues (validation)

@@ -28,6 +28,7 @@ type CommentPlan = {
   persona_id: string;
   role: string;
   template: string;
+  llm_text?: string;
 };
 
 type Post = {
@@ -38,6 +39,8 @@ type Post = {
   keyword_ids: string[];
   title_template: string;
   comment_plans: CommentPlan[];
+  llm_title?: string;
+  llm_body?: string;
 };
 
 type PlanResponse = {
@@ -101,6 +104,8 @@ export default function HomePage() {
   const [startDate, setStartDate] = useState("2025-01-06");
   const [maxPostsPerSubreddit, setMaxPostsPerSubreddit] = useState(3);
   const [commentsPerPost, setCommentsPerPost] = useState(2);
+  const [useLLM, setUseLLM] = useState(false);
+
 
   const [personas, setPersonas] = useState<Persona[]>(defaultPersonas);
   const [queries, setQueries] = useState<Query[]>(defaultQueries);
@@ -262,6 +267,7 @@ export default function HomePage() {
         start_date: startDate,
         max_posts_per_subreddit_per_week: maxPostsPerSubreddit,
         comments_per_post: commentsPerPost,
+        use_llm: useLLM, 
       };
 
       const res = await fetch(`${apiBase}/plan-week`, {
@@ -594,6 +600,17 @@ export default function HomePage() {
                 />
               </label>
             </div>
+            
+            <div style={{ display: "flex", justifyContent: "flex-start" }}>
+  <label className="flex items-center">
+    <input type="checkbox" checked={useLLM} onChange={e => setUseLLM(e.target.checked)} />
+    <span>Check this to generate sample titles & bodies with LLM</span>
+  </label>
+</div>
+
+
+            
+  
           </div>
 
           <button type="submit" disabled={loading}>
@@ -673,6 +690,9 @@ export default function HomePage() {
                       );
                     }
                   );
+                  const title = p.llm_title?.trim() ? p.llm_title : p.title_template;
+
+
                   return (
                     <tr key={p.post_id}>
                       <td>{p.post_id}</td>
@@ -688,7 +708,7 @@ export default function HomePage() {
                         </span>
                       </td>
                       <td>{keywordBadges}</td>
-                      <td>{p.title_template}</td>
+                      <td>{title}</td>
                     </tr>
                   );
                 })}
@@ -739,7 +759,7 @@ export default function HomePage() {
                           </span>
                         </td>
                         <td>{c.role}</td>
-                        <td>{c.template}</td>
+                        <td>{c.llm_text?.trim() ? c.llm_text : c.template}</td>
                       </tr>
                     );
                   });
