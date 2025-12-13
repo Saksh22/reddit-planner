@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { SupabaseClient } from "@supabase/supabase-js";
-import { createSupabaseClient } from "../../lib/supabaseClient";
+import { createSupabaseClient } from "../lib/supabaseClient";
 
 type Persona = {
   id: string;
